@@ -1,0 +1,215 @@
+\chapter{Hybrid Quantum--Classical Machine Learning on NISQ Devices}
+\label{chap:hybrid-qml}
+
+\section{Introduction}
+
+Quantum machine learning (QML) has emerged as a promising interdisciplinary field at the intersection of quantum computing and artificial intelligence. As quantum hardware continues to mature, there is increasing interest in identifying learning paradigms that can leverage near-term quantum devices while remaining robust to hardware noise and limited qubit counts. Current quantum computers fall within the class of Noisy Intermediate-Scale Quantum (NISQ) devices, characterized by limited coherence times, gate errors, and constrained connectivity \cite{preskill2018nisq}.
+
+Hybrid quantum--classical machine learning models have been proposed as a practical approach for utilizing NISQ hardware. These models integrate parameterized quantum circuits into classical neural network pipelines, allowing gradient-based optimization using classical optimizers while exploiting the expressive power of quantum states \cite{schuld2019evaluating, benedetti2019parameterized}.
+
+This chapter presents the design, implementation, and evaluation of hybrid quantum neural networks (QNNs) for supervised learning tasks. We focus on both classification and regression problems, analyze training dynamics such as gradient vanishing behavior, and evaluate performance on simulated and real IBM Quantum hardware. The work contributes a systematic experimental framework suitable for near-term quantum machine learning research.
+
+---
+
+\section{Background and Related Work}
+
+\subsection{Variational Quantum Circuits}
+
+Variational quantum circuits (VQCs), also known as parameterized quantum circuits, form the backbone of most hybrid QML approaches. A VQC consists of a sequence of parameterized quantum gates whose parameters are optimized to minimize a cost function. Formally, a VQC implements a unitary transformation:
+
+\begin{equation}
+U(\boldsymbol{\theta}) = \prod_{l=1}^{L} U_l(\boldsymbol{\theta}_l),
+\end{equation}
+
+where $\boldsymbol{\theta}$ denotes the trainable parameters and $L$ is the circuit depth.
+
+Expectation values of observables are measured to produce classical outputs:
+
+\begin{equation}
+f(\boldsymbol{\theta}, \mathbf{x}) = \langle \psi(\mathbf{x}) | U^\dagger(\boldsymbol{\theta}) O U(\boldsymbol{\theta}) | \psi(\mathbf{x}) \rangle.
+\end{equation}
+
+---
+
+\subsection{Hybrid Quantum--Classical Learning}
+
+Hybrid models embed quantum circuits inside classical machine learning architectures. Gradients are computed using the parameter-shift rule \cite{mitarai2018quantum}:
+
+\begin{equation}
+\frac{\partial f}{\partial \theta_i} =
+\frac{1}{2} \left[
+f(\theta_i + \frac{\pi}{2}) - f(\theta_i - \frac{\pi}{2})
+\right].
+\end{equation}
+
+This allows seamless integration with classical backpropagation frameworks such as PyTorch.
+
+---
+
+\subsection{Barren Plateaus and Trainability}
+
+One major challenge in training VQCs is the phenomenon of barren plateaus, where gradients vanish exponentially with system size or circuit depth \cite{mcclean2018barren}. Understanding gradient behavior is essential for designing trainable hybrid architectures.
+
+---
+
+\section{Hybrid Model Architecture}
+
+\subsection{Overall Pipeline}
+
+The hybrid learning pipeline implemented in this work consists of:
+
+\begin{enumerate}
+    \item Classical data preprocessing and dimensionality reduction
+    \item Quantum data embedding
+    \item Parameterized quantum circuit
+    \item Classical post-processing layer
+\end{enumerate}
+
+Figure~\ref{fig:hybrid-architecture} illustrates the architecture.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/hybrid_architecture.pdf}
+    \caption{Hybrid quantum--classical neural network architecture}
+    \label{fig:hybrid-architecture}
+\end{figure}
+
+---
+
+\subsection{Quantum Data Encoding}
+
+Classical features are encoded using angle encoding:
+
+\begin{equation}
+|\psi(\mathbf{x})\rangle = \prod_{i=1}^{n} R_Y(x_i) |0\rangle^{\otimes n}.
+\end{equation}
+
+This encoding is hardware-efficient and suitable for NISQ devices.
+
+---
+
+\subsection{Parameterized Circuit Design}
+
+Each circuit layer consists of single-qubit rotations followed by entangling gates:
+
+\begin{align}
+U_l &= \left( \prod_{i=1}^{n} R_X(\theta_{l,i}^{(1)}) R_Z(\theta_{l,i}^{(2)}) \right)
+\left( \prod_{i=1}^{n-1} \text{CNOT}_{i,i+1} \right).
+\end{align}
+
+This ansatz balances expressivity and hardware feasibility.
+
+---
+
+\section{Learning Tasks}
+
+\subsection{Classification: MNIST Subset}
+
+Binary classification is performed on a reduced MNIST dataset, where digits $\{0,1,2,3,4\}$ are mapped to class 0 and $\{5,6,7,8,9\}$ to class 1. Images are downsampled to $2 \times 2$ pixels to match the number of qubits.
+
+The loss function used is binary cross-entropy:
+
+\begin{equation}
+\mathcal{L}_{\text{BCE}} = - \frac{1}{N} \sum_{i=1}^{N}
+\left[ y_i \log(\hat{y}_i) + (1 - y_i)\log(1 - \hat{y}_i) \right].
+\end{equation}
+
+---
+
+\subsection{Regression Task}
+
+A continuous regression task is used to approximate the function:
+
+\begin{equation}
+y = \sin(x).
+\end{equation}
+
+This task evaluates the representational capacity of the quantum circuit in a low-dimensional continuous setting.
+
+---
+
+\section{Training Procedure}
+
+Training is performed using the Adam optimizer with learning rate $\eta = 0.01$. The quantum circuit parameters and classical weights are optimized jointly.
+
+To mitigate numerical instability, quantum outputs are cast to single precision before being passed to classical layers.
+
+---
+
+\section{Gradient Landscape Analysis}
+
+To study trainability, we analyze the loss landscape as a function of quantum parameters and circuit depth.
+
+\subsection{Methodology}
+
+Gradients are computed for varying circuit depths $L \in \{1,2,3,4,5\}$ and averaged over random initializations.
+
+\subsection{Results}
+
+Figure~\ref{fig:gradient-vanishing} shows the exponential decay of gradient norms with increasing depth, consistent with barren plateau theory.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/gradient_vanishing.pdf}
+    \caption{Gradient norm vs circuit depth}
+    \label{fig:gradient-vanishing}
+\end{figure}
+
+---
+
+\section{Execution on IBM Quantum Hardware}
+
+\subsection{Hardware Backend}
+
+Experiments are executed on IBM Quantum backends via Qiskit Runtime. Circuits are transpiled using hardware-aware optimization passes.
+
+\subsection{Noise Mitigation}
+
+We apply:
+\begin{itemize}
+    \item Measurement error mitigation
+    \item Shot averaging
+    \item Shallow circuit design
+\end{itemize}
+
+These techniques improve stability under realistic noise conditions.
+
+---
+
+\section{Results and Discussion}
+
+Hybrid models outperform classical baselines in low-data regimes while exhibiting comparable performance on larger datasets. However, noise significantly degrades performance on real hardware, highlighting the importance of circuit optimization.
+
+---
+
+\section{Limitations}
+
+Key limitations include:
+\begin{itemize}
+    \item Limited qubit counts
+    \item Noise-induced gradient degradation
+    \item Scalability constraints
+\end{itemize}
+
+---
+
+\section{Conclusion}
+
+This chapter demonstrated the feasibility of hybrid quantum--classical learning on NISQ devices. Through systematic experimentation, we showed how circuit depth, noise, and data encoding affect performance and trainability. These results provide a foundation for future research in scalable quantum machine learning.
+
+---
+
+\section{Future Work}
+
+Future directions include:
+\begin{itemize}
+    \item Error-mitigated training loops
+    \item Data re-uploading strategies
+    \item Integration with quantum kernels
+    \item Large-scale benchmarking
+\end{itemize}
+
+---
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
